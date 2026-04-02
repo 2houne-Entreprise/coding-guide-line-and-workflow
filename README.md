@@ -18,6 +18,7 @@
 10. [Déploiement & branche main](#10--déploiement--branche-main)
 11. [Règles d'or de l'équipe](#11--règles-dor-de-léquipe)
 12. [FAQ](#12--faq)
+13. [Lier un projet existant en production à un nouveau dépôt GitHub](#13--lier-un-projet-existant-en-production-à-un-nouveau-dépôt-github)
 
 ---
 
@@ -427,13 +428,8 @@ Les conflits arrivent. Voici comment les gérer proprement :
 # 1. Pendant un rebase, Git te signale les conflits
 # 2. Ouvre les fichiers marqués et cherche les marqueurs de conflit :
 
-<<<<<<< HEAD
-// Le code sur develop
-const timeout = 3000;
-=======
 // Ton code
 const timeout = 5000;
->>>>>>> feature/update-timeout
 
 # 3. Choisis la bonne version (ou combine les deux) et supprime les marqueurs
 const timeout = 5000;
@@ -534,6 +530,204 @@ git rebase --abort
 ### Puis-je utiliser `git merge` au lieu de `git rebase` ?
 
 On préfère `rebase` pour garder un historique propre. Si tu n'es pas à l'aise avec le rebase, demande de l'aide — on t'accompagnera.
+
+---
+
+## 13 — Lier un projet existant en production à un nouveau dépôt GitHub
+
+Tu as un projet déjà en production (sur un serveur, un VPS, etc.) et tu veux maintenant le versionner avec Git et le pousser sur un **nouveau dépôt GitHub**. Voici la marche à suivre complète.
+
+### 13.1 — Initialiser Git dans le projet existant
+
+```bash
+# 1. Positionne-toi dans le dossier racine du projet en production
+cd /chemin/vers/ton/projet
+
+# 2. Initialise un dépôt Git local
+git init
+
+# 3. Crée un fichier .gitignore adapté à ton projet
+# (node_modules/, .env, __pycache__/, etc.)
+# Assure-toi de ne jamais versionner les fichiers sensibles (clés, mots de passe, .env)
+
+# 4. Ajoute tous les fichiers du projet
+git add .
+
+# 5. Fais le premier commit
+git commit -m "feat: import initial du projet existant en production"
+```
+
+### 13.2 — Créer le dépôt sur GitHub et le lier
+
+1. Va sur **GitHub** → **New repository**
+2. Donne un nom au dépôt, choisis **Private** ou **Public** selon le besoin
+3. **Ne coche aucune option** (pas de README, pas de .gitignore, pas de licence) — ton projet contient déjà des fichiers
+
+```bash
+# 6. Ajoute le dépôt GitHub comme remote
+git remote add origin https://github.com/ton-organisation/ton-repo.git
+
+# 7. Renomme la branche par défaut en main (si nécessaire)
+git branch -M main
+
+# 8. Pousse le code vers GitHub
+git push -u origin main
+```
+
+> ✅ À ce stade, ton projet en production est versionné et hébergé sur GitHub.
+
+### 13.3 — Mettre en place la branche `develop`
+
+Conformément à notre workflow (voir [section 5](#5--architecture-des-branches-git)), crée immédiatement la branche `develop` :
+
+```bash
+# Crée la branche develop à partir de main
+git checkout -b develop
+git push -u origin develop
+```
+
+À partir de maintenant, tout le développement passe par `develop` via des branches courtes et des Pull Requests, comme décrit dans ce guide.
+
+### 13.4 — Synchroniser les modifications Git vers la production
+
+Une fois que des modifications sont mergées dans `main` (via une PR depuis `develop`), il faut les déployer sur le serveur de production.
+
+#### Option A — Déploiement manuel (pull depuis le serveur)
+
+Connecte-toi au serveur de production et récupère les derniers changements :
+
+```bash
+# Sur le serveur de production
+cd /chemin/vers/ton/projet
+
+# Récupère et applique les derniers changements de main
+git pull origin main
+```
+
+Si le projet nécessite des étapes supplémentaires après le pull :
+
+```bash
+# Exemples selon le type de projet :
+
+# Node.js
+npm install
+npm run build
+pm2 restart app   # ou: systemctl restart mon-service
+
+# Python / Django
+pip install -r requirements.txt
+python manage.py migrate
+systemctl restart mon-service
+
+# PHP / Laravel
+composer install --no-dev
+php artisan migrate --force
+```
+
+#### Option B — Script de déploiement automatisé
+
+Crée un script `deploy.sh` sur le serveur pour automatiser les étapes :
+
+```bash
+#!/bin/bash
+# deploy.sh — Script de déploiement depuis main
+
+set -e  # Arrête le script en cas d'erreur
+
+PROJECT_DIR="/chemin/vers/ton/projet"
+
+cd "$PROJECT_DIR"
+
+echo "📥 Récupération des derniers changements..."
+git pull origin main
+
+echo "📦 Installation des dépendances..."
+npm install --production   # Adapte selon ton projet
+
+echo "🔨 Build du projet..."
+npm run build              # Adapte selon ton projet
+
+echo "🔄 Redémarrage du service..."
+pm2 restart app            # Adapte selon ton projet
+
+echo "✅ Déploiement terminé !"
+```
+
+```bash
+# Rends le script exécutable
+chmod +x deploy.sh
+
+# Lance le déploiement
+./deploy.sh
+```
+
+#### Option C — Déploiement automatique via GitHub Actions (CI/CD)
+
+Pour un déploiement entièrement automatisé à chaque merge dans `main`, configure un workflow GitHub Actions :
+
+```yaml
+# .github/workflows/deploy.yml
+name: Déploiement en production
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Déployer sur le serveur
+        uses: appleboy/ssh-action@v1
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          script: |
+            cd /chemin/vers/ton/projet
+            git pull origin main
+            npm install --production
+            npm run build
+            pm2 restart app
+```
+
+> ⚠️ **Important :** Stocke les informations sensibles (host, user, clé SSH) dans les **Secrets** du dépôt GitHub (`Settings → Secrets and variables → Actions`). Ne les mets **jamais** en dur dans le fichier YAML.
+
+### 13.5 — Récapitulatif du flux complet
+
+```
+┌─────────────────────────────────────────────────────────────┐
+│  Développeur local                                          │
+│                                                             │
+│  feature/ma-feature → PR → develop → PR → main              │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │  git push (merge dans main)
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│  GitHub (dépôt distant)                                     │
+│  Branche main mise à jour                                   │
+└──────────────────────────────┬──────────────────────────────┘
+                               │
+                               │  Déploiement (manuel, script ou CI/CD)
+                               ▼
+┌─────────────────────────────────────────────────────────────┐
+│  Serveur de production                                      │
+│  git pull origin main + build + restart service             │
+└─────────────────────────────────────────────────────────────┘
+```
+
+### 13.6 — Bonnes pratiques
+
+| # | Règle |
+|---|-------|
+| 1 | 🔒 **Ne versionne jamais les fichiers sensibles** (`.env`, clés API, certificats). Utilise `.gitignore`. |
+| 2 | 🚫 **Ne fais jamais de modifications directement sur le serveur de production.** Tout passe par Git. |
+| 3 | 🏷️ **Crée un tag de version** à chaque déploiement en production (voir [section 10](#10--déploiement--branche-main)). |
+| 4 | 🧪 **Teste sur `develop`** avant de merger dans `main`. |
+| 5 | 🔄 **Automatise le déploiement** dès que possible avec un script ou GitHub Actions. |
+| 6 | 📋 **Documente la procédure de déploiement** spécifique à ton projet dans un fichier `DEPLOY.md`. |
 
 ---
 
