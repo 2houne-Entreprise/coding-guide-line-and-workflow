@@ -720,7 +720,7 @@ jobs:
 
 ### 13.6 — Bonnes pratiques
 
-| # | Règles |
+| # | Règle |
 |---|-------|
 | 1 | 🔒 **Ne versionne jamais les fichiers sensibles** (`.env`, clés API, certificats). Utilise `.gitignore`. |
 | 2 | 🚫 **Ne fais jamais de modifications directement sur le serveur de production.** Tout passe par Git. |
