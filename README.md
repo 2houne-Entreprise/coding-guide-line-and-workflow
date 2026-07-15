@@ -732,5 +732,3 @@ jobs:
 ---
 
 > 📌 **Ce guide est un document vivant.** Si tu as des suggestions d'amélioration, ouvre une PR pour le mettre à jour !
-
-sidaty
